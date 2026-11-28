@@ -1,0 +1,16 @@
+{
+  "name": "pet-mugshots",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build-static.mjs",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3"
+  }
+}

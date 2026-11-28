@@ -1,0 +1,13 @@
+name = "pet-mugshots"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+routes = [{ pattern = "mugshots.adityabn.my.id", custom_domain = true }]
+
+[vars]
+PIN = "1234"
+RP_ID = "mugshots.adityabn.my.id"
+ORIGIN = "https://mugshots.adityabn.my.id"
+
+[[r2_buckets]]
+binding = "MUGSHOTS"
+bucket_name = "pet-mugshots"
