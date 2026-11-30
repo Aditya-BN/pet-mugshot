@@ -6,7 +6,10 @@
 - Cloudflare Cron Trigger (UTC) → Worker sends a VAPID-signed Web Push.
 - Default idea: daily "Crime Report" at 9:00 local time. To confirm: wording, frequency, timezone.
 
-## 2. Save bookings to Google Sheets (Apps Script)
+## 2. Save bookings to Google Sheets: DONE (2026-11-30), built differently
+Built as a pull: the sheet uses IMPORTDATA on a key-protected CSV export (see README). Original push design kept below for reference.
+
+### Original plan (Apps Script push)
 - Sheet columns: Booked at, Case no., Name, Species, Crime, Verdict, Bail.
 - Apps Script web app appends rows; checks a shared secret (stored as a Worker secret).
 - Worker POSTs each booking; Sheets failure never blocks a booking. One-time import of existing R2 bookings.

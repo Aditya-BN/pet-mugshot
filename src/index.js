@@ -99,6 +99,37 @@ async function list(url, env) {
   });
 }
 
+// Read-only CSV of all bookings for Google Sheets =IMPORTDATA(). Google's servers
+// fetch it without our login cookie, so it is guarded by a long random key instead.
+async function exportCsv(url, env) {
+  const key = url.searchParams.get("key") || "";
+  const expected = env.EXPORT_KEY || "";
+  let diff = key.length !== expected.length || !expected ? 1 : 0;
+  for (let i = 0; i < Math.min(key.length, expected.length); i++) diff |= key.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (diff) return new Response("Not found", { status: 404 });
+
+  const cell = (v) => {
+    let s = String(v ?? "");
+    if (/^[=+\-@]/.test(s)) s = " " + s; // never let a name become a spreadsheet formula
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [["Booked at (UTC)", "Case no.", "Name", "Species", "Crime", "Verdict", "Bail (treats)"]];
+  let cursor;
+  do {
+    const res = await env.MUGSHOTS.list({ prefix: "mugs/", limit: 1000, cursor, include: ["customMetadata"] });
+    for (const o of res.objects) {
+      const m = o.customMetadata || {};
+      const at = m.bookedAt ? m.bookedAt.replace("T", " ").slice(0, 19) : "";
+      rows.push([at, m.caseNo, m.name, m.species, m.crime, m.verdict, m.bail]);
+    }
+    cursor = res.truncated ? res.cursor : undefined;
+  } while (cursor);
+
+  return new Response(rows.map((r) => r.map(cell).join(",")).join("\n") + "\n", {
+    headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
 async function image(id, request, env) {
   if (!/^[0-9]{13}-[0-9a-f]{8}$/.test(id)) return new Response("Not found", { status: 404 });
   const obj = await env.MUGSHOTS.get(`mugs/${id}`, { onlyIf: request.headers });
@@ -127,6 +158,8 @@ export default {
       const file = serveStatic(url.pathname);
       if (file) return file;
     }
+
+    if (url.pathname === "/export/bookings.csv" && request.method === "GET") return exportCsv(url, env);
 
     if (url.pathname.startsWith("/api/auth/")) {
       return (await handleAuth(request, env, url.pathname)) || json({ error: "Not found" }, 404);

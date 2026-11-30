@@ -15,11 +15,17 @@ npm run dev            # http://localhost:8787, PIN 1234
 ```sh
 npx wrangler r2 bucket create pet-mugshots          # once
 openssl rand -base64 48 | npx wrangler secret put SESSION_SECRET   # once
+openssl rand -hex 24 | npx wrangler secret put EXPORT_KEY          # once, for Google Sheets
 npm run deploy
 ```
 
 `npm run build` embeds `public/` into `src/static.generated.js`, so the Worker serves the PWA shell itself.
 Settings (PIN, passkey domain, custom domain) are in `wrangler.toml`.
+
+## Google Sheets mirror
+
+`GET /export/bookings.csv?key=EXPORT_KEY` returns every booking as CSV (no photos). A Google Sheet pulls it with
+`=IMPORTDATA("https://<domain>/export/bookings.csv?key=...")` and refreshes about hourly. Read-only: R2 stays the source of truth.
 
 ## Layout
 
