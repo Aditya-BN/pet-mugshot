@@ -4,6 +4,7 @@
 
 import { handleAuth, isAuthed, sessionCookie } from "./auth.js";
 import { serveStatic } from "./static.js";
+import { sheetEnabled, sheetMugs, appendBooking } from "./sheets.js";
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
@@ -53,7 +54,7 @@ function clean(s, max) {
   return String(s ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, max);
 }
 
-async function book(request, env) {
+async function book(request, env, ctx) {
   const len = Number(request.headers.get("content-length") || 0);
   if (len > MAX_BYTES + 64 * 1024) return json({ error: "That suspect is too large (5 MB max)." }, 413);
 
@@ -87,46 +88,35 @@ async function book(request, env) {
     customMetadata: rap,
   });
 
-  return json({ id: key.slice(5), ...rap }, 201);
+  const mug = { id: key.slice(5), ...rap };
+  if (sheetEnabled(env)) ctx.waitUntil(appendBooking(env, mug));
+  return json(mug, 201);
 }
+
+const PAGE = 24;
 
 async function list(url, env) {
+  if (sheetEnabled(env)) {
+    try {
+      const all = await sheetMugs(env, { fresh: !url.searchParams.get("cursor") });
+      const offset = Number(url.searchParams.get("cursor")) || 0;
+      const next = offset + PAGE;
+      return json({
+        source: "sheet",
+        mugs: all.slice(offset, next),
+        cursor: next < all.length ? String(next) : null,
+      });
+    } catch (e) {
+      console.log("sheet read failed, falling back to R2:", e.message);
+      if (url.searchParams.get("cursor")) return json({ source: "r2", mugs: [], cursor: null });
+    }
+  }
   const cursor = url.searchParams.get("cursor") || undefined;
-  const res = await env.MUGSHOTS.list({ prefix: "mugs/", limit: 24, cursor, include: ["customMetadata"] });
+  const res = await env.MUGSHOTS.list({ prefix: "mugs/", limit: PAGE, cursor, include: ["customMetadata"] });
   return json({
+    source: sheetEnabled(env) ? "r2-fallback" : "r2",
     mugs: res.objects.map((o) => ({ id: o.key.slice(5), ...o.customMetadata })),
     cursor: res.truncated ? res.cursor : null,
-  });
-}
-
-// Read-only CSV of all bookings for Google Sheets =IMPORTDATA(). Google's servers
-// fetch it without our login cookie, so it is guarded by a long random key instead.
-async function exportCsv(url, env) {
-  const key = url.searchParams.get("key") || "";
-  const expected = env.EXPORT_KEY || "";
-  let diff = key.length !== expected.length || !expected ? 1 : 0;
-  for (let i = 0; i < Math.min(key.length, expected.length); i++) diff |= key.charCodeAt(i) ^ expected.charCodeAt(i);
-  if (diff) return new Response("Not found", { status: 404 });
-
-  const cell = (v) => {
-    let s = String(v ?? "");
-    if (/^[=+\-@]/.test(s)) s = " " + s; // never let a name become a spreadsheet formula
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const rows = [["Booked at (UTC)", "Case no.", "Name", "Species", "Crime", "Verdict", "Bail (treats)"]];
-  let cursor;
-  do {
-    const res = await env.MUGSHOTS.list({ prefix: "mugs/", limit: 1000, cursor, include: ["customMetadata"] });
-    for (const o of res.objects) {
-      const m = o.customMetadata || {};
-      const at = m.bookedAt ? m.bookedAt.replace("T", " ").slice(0, 19) : "";
-      rows.push([at, m.caseNo, m.name, m.species, m.crime, m.verdict, m.bail]);
-    }
-    cursor = res.truncated ? res.cursor : undefined;
-  } while (cursor);
-
-  return new Response(rows.map((r) => r.map(cell).join(",")).join("\n") + "\n", {
-    headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
@@ -142,16 +132,16 @@ async function image(id, request, env) {
   return new Response(obj.body, { headers });
 }
 
-async function route(request, env, url) {
+async function route(request, env, url, ctx) {
   const { pathname } = url;
-  if (pathname === "/api/book" && request.method === "POST") return book(request, env);
+  if (pathname === "/api/book" && request.method === "POST") return book(request, env, ctx);
   if (pathname === "/api/mugs" && request.method === "GET") return list(url, env);
   if (pathname.startsWith("/img/") && request.method === "GET") return image(pathname.slice(5), request, env);
   return null;
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (request.method === "GET") {
@@ -159,15 +149,13 @@ export default {
       if (file) return file;
     }
 
-    if (url.pathname === "/export/bookings.csv" && request.method === "GET") return exportCsv(url, env);
-
     if (url.pathname.startsWith("/api/auth/")) {
       return (await handleAuth(request, env, url.pathname)) || json({ error: "Not found" }, 404);
     }
 
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/img/")) {
       if (!(await isAuthed(request, env))) return json({ error: "Locked" }, 401);
-      const res = await route(request, env, url);
+      const res = await route(request, env, url, ctx);
       if (!res) return json({ error: "Not found" }, 404);
       const out = new Response(res.body, res); // copy so headers are mutable
       out.headers.append("set-cookie", await sessionCookie(env)); // slide the session

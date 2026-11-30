@@ -198,13 +198,23 @@ let cursor = null;
 
 function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
 
+// Sheet dates look like "2026-11-28 17:27:42" (UTC); Safari needs the ISO form.
+function fmtDate(s) {
+  if (!s) return "";
+  const d = new Date(/^\d{4}-\d\d-\d\d \d/.test(s) ? s.replace(" ", "T") + "Z" : s);
+  return isNaN(d) ? s : d.toLocaleDateString();
+}
+
 function card(m, fresh) {
   const el = document.createElement("article");
   el.className = "mug" + (fresh ? " fresh" : "");
-  const date = m.bookedAt ? new Date(m.bookedAt).toLocaleDateString() : "";
+  const date = fmtDate(m.bookedAt);
+  const photo = m.id
+    ? `<img src="/img/${esc(m.id)}" alt="Mugshot of ${esc(m.name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'nophoto',textContent:'🐾 no photo'}))">`
+    : '<div class="nophoto">🐾 no photo</div>';
   el.innerHTML = `
     <div class="photo">
-      <img src="/img/${esc(m.id)}" alt="Mugshot of ${esc(m.name)}" loading="lazy">
+      ${photo}
       <div class="placard"><b>${esc(m.name)}</b>${esc(m.caseNo)} · ${esc(m.species)}</div>
     </div>
     <div class="sheet">
@@ -218,6 +228,9 @@ function card(m, fresh) {
 async function loadMugs(append) {
   const data = await api("/api/mugs" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   if (!append) grid.innerHTML = "";
+  if (!append && data.source === "r2-fallback") {
+    grid.insertAdjacentHTML("beforeend", '<p class="empty" style="grid-column:1/-1">⚠️ Google Sheet unreachable, showing the app\'s own copy.</p>');
+  }
   if (!data.mugs.length && !append) grid.innerHTML = '<p class="empty">No suspects yet. The streets are suspiciously quiet.</p>';
   data.mugs.forEach((m) => grid.appendChild(card(m)));
   cursor = data.cursor;

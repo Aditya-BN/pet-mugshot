@@ -1,5 +1,5 @@
 // App-shell service worker. Never caches /api or /img (those are behind auth).
-const CACHE = "mugshots-v4";
+const CACHE = "mugshots-v5";
 const SHELL = ["/", "/app.js", "/webauthn.js", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
